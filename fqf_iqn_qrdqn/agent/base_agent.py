@@ -265,20 +265,21 @@ class BaseAgent(ABC):
     def evaluate(self):
 
         valid_ic = self.env.pool.test_ensemble(self.valid_calculator)
-        test_ic = self.env.pool.test_ensemble(self.test_calculator)
+        test_ic = None if self.test_calculator is None else self.env.pool.test_ensemble(self.test_calculator)
 
         if valid_ic > self.best_eval_score:
             self.best_eval_score = valid_ic
             self.save_models(os.path.join(self.model_dir, 'best'))
             self.save_exprs(self.log_dir, valid_ic, test_ic, 'valid')
         
-        if test_ic > self.best_test_score:
+        if test_ic is not None and test_ic > self.best_test_score:
             self.best_test_score = test_ic
             self.save_exprs(self.log_dir, valid_ic, test_ic, 'test')
 
         # We log evaluation results along with training steps.
         self.writer.add_scalar('ic/valid', valid_ic, self.steps)
-        self.writer.add_scalar('ic/test', test_ic, self.steps)
+        if test_ic is not None:
+            self.writer.add_scalar('ic/test', test_ic, self.steps)
 
     def __del__(self):
         self.env.close()

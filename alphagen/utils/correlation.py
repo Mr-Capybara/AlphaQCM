@@ -18,7 +18,7 @@ def _rank_data(x: Tensor, nan_mask: Tensor) -> Tensor:
     rank = x.argsort().argsort()            # [d, s]
     eq = x[:, None] == x[:, :, None]                # [d, s, s]
     eq = eq / eq.sum(dim=2, keepdim=True)           # [d, s, s]
-    rank = (eq @ rank[:, :, None]).squeeze(dim=2)
+    rank = (eq @ rank.to(eq.dtype)[:, :, None]).squeeze(dim=2)
     rank[nan_mask] = 0
     return rank                                     # [d, s]
 

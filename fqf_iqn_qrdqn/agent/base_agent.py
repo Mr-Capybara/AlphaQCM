@@ -183,6 +183,10 @@ class BaseAgent(ABC):
             log_table.loc[n, :] = ('Ensemble', valid_ic, test_ic)
             log_table.to_csv(f'{save_dir}/test_best_table.csv')
         elif set_indice == 'valid':
+            if os.environ.get('ALPHAX_PROTOCOL') == 'plan8-v1':
+                import json
+                with open(os.path.join(save_dir, 'best_pool.json'), 'w') as output:
+                    json.dump(self.env.pool.to_dict(), output, indent=2)
             log_table.loc[n, :] = ('Ensemble', valid_ic, test_ic)
             log_table.to_csv(f'{save_dir}/valid_best_table.csv')
 

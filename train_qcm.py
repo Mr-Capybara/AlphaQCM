@@ -36,6 +36,9 @@ def run(args):
     device = torch.device(args.device)
     close = Feature(FeatureType.CLOSE)
     target = Ref(close, -20) / close - 1
+    if os.environ.get('ALPHAX_PROTOCOL') == 'plan8-v1':
+        from alphax_benchmark.data import target as benchmark_target
+        target = benchmark_target(target)
     train_start, train_end, valid_start, valid_end = map(date.fromisoformat, (
         args.train_start, args.train_end, args.valid_start, args.valid_end))
     if not train_start <= train_end < valid_start <= valid_end:
@@ -78,6 +81,8 @@ def run(args):
                            seed=args.seed, std_lam=args.std_lam, cuda=device.type == 'cuda', **config)
         agent.run()
         if args.validation_only:
+            if os.environ.get('ALPHAX_PROTOCOL') == 'plan8-v1':
+                agent.evaluate()  # Include the final pool in native validation-IC selection.
             pool = train_pool.to_dict()
             if not pool['exprs'] or not agent.learning_steps:
                 raise RuntimeError('Run produced no formulas or optimizer updates')

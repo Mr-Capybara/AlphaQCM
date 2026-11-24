@@ -17,7 +17,7 @@ class ReplaySnapshotTest(unittest.TestCase):
                 state[:] += 1
             state[:] = 99
             batch = m._sample([0], 1)
-            torch.testing.assert_close(batch[0]*255, torch.tensor([[1., 2.]]))
+            torch.testing.assert_close(batch[0], torch.tensor([[1., 2.]]))
 
 if __name__ == "__main__":
     unittest.main()

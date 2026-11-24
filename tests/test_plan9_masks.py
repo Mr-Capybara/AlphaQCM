@@ -67,7 +67,7 @@ class MaskTest(unittest.TestCase):
                     if dones[j]:
                         self.assertFalse(masks[j].any())
                     else:
-                        self.assertEqual(masks[j].nonzero().item(), round(successors[j].item()*255)%4)
+                        self.assertEqual(masks[j].nonzero().item(), round(successors[j].item())%4)
                 if cls is LazyPrioritizedMultiStepMemory:
                     batch, weights = m.sample(3)
                     self.assertEqual(batch[-1].shape, (3, 4))

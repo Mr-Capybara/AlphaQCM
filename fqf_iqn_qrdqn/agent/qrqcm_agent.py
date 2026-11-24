@@ -52,7 +52,6 @@ class QRQCMAgent(BaseAgent):
         
         # Copy parameters of the learning network to the target network.
         self.update_target()
-        self.update_mean_target()
         # Disable calculations of gradients of the target network.
         disable_gradients(self.target_net)
         disable_gradients(self.target_mean_net)
@@ -70,6 +69,11 @@ class QRQCMAgent(BaseAgent):
         self.skew_lam = skew_lam
         self.kurt_lam = kurt_lam
         
+    def update_target(self):
+        super().update_target()
+        self.update_mean_target()
+        self.target_sync_count = getattr(self, "target_sync_count", 0) + 1
+
     def update_mean_target(self):
         self.target_mean_net.load_state_dict(self.online_mean_net.state_dict())
         

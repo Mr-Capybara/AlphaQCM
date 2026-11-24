@@ -58,14 +58,14 @@ class AlphaEnvWrapper(gym.Wrapper):
         self.counter = 0
         self.state = np.zeros(MAX_EXPR_LENGTH, dtype=np.uint8)
         self.env.reset()
-        return self.state, {}
+        return self.state.copy(), {}
 
     def step(self, action: int):
         _, reward, done, truncated, info = self.env.step(self.action(action))
         if not done:
             self.state[self.counter] = action
             self.counter += 1
-        return self.state, self.reward(reward), done, truncated, info
+        return self.state.copy(), self.reward(reward), done, truncated, info
 
     def action(self, action: int) -> Token:
         return action2token(action)

@@ -11,7 +11,7 @@ class MultiStepBuff:
         self.reset()
 
     def append(self, state, action, reward):
-        self.states.append(state)
+        self.states.append(np.array(state, copy=True))
         self.actions.append(action)
         self.rewards.append(reward)
 
@@ -71,8 +71,8 @@ class LazyMemory(dict):
         self._append(state, action, reward, next_state, done)
 
     def _append(self, state, action, reward, next_state, done):
-        self['state'].append(state)
-        self['next_state'].append(next_state)
+        self['state'].append(np.array(state, copy=True))
+        self['next_state'].append(np.array(next_state, copy=True))
         self['action'][self._p] = action
         self['reward'][self._p] = reward
         self['done'][self._p] = done

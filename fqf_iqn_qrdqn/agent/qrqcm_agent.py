@@ -31,6 +31,9 @@ class QRQCMAgent(BaseAgent):
             eval_interval, num_eval_steps, max_episode_steps, grad_cliping,
             cuda, seed)
 
+        self.memory.enable_action_masks(self.num_actions)
+        self.mask_diagnostics = {"nonterminal_targets": 0, "illegal_unmasked_argmax": 0}
+
         self.online_net = QRDQN(num_actions=self.num_actions,
                                 N=N,
                                 dueling_net=dueling_net,
@@ -98,14 +101,14 @@ class QRQCMAgent(BaseAgent):
         self.target_mean_net.sample_noise()
 
         if self.use_per:
-            (states, actions, rewards, next_states, dones), weights =\
+            (states, actions, rewards, next_states, dones, next_masks), weights =\
                 self.memory.sample(self.batch_size)
         else:
-            states, actions, rewards, next_states, dones =\
+            states, actions, rewards, next_states, dones, next_masks =\
                 self.memory.sample(self.batch_size)
             weights = None
 
-        quantile_loss, mean_q, errors = self.calculate_loss(states, actions, rewards, next_states, dones, weights)
+        quantile_loss, mean_q, errors = self.calculate_loss(states, actions, rewards, next_states, dones, weights, next_masks)
         assert errors.shape == (self.batch_size, 1)
 
         update_params(
@@ -113,7 +116,7 @@ class QRQCMAgent(BaseAgent):
             networks=[self.online_net],
             retain_graph=False, grad_cliping=self.grad_cliping)
         
-        mse_loss = self.calculate_mse_loss(states, actions, rewards, next_states, dones, weights)
+        mse_loss = self.calculate_mse_loss(states, actions, rewards, next_states, dones, weights, next_masks)
         
         update_params(
             self.mean_optim, mse_loss,
@@ -128,8 +131,22 @@ class QRQCMAgent(BaseAgent):
             self.writer.add_scalar('loss/mse_loss', mse_loss.detach().item(), self.steps)
             self.writer.add_scalar('stats/mean_Q', mean_q, self.steps)
 
+    def _next_actions(self, next_q, dones, masks):
+        if masks is None or masks.shape != next_q.shape:
+            raise ValueError("Bellman targets require successor action masks")
+        terminal = dones.flatten().bool()
+        if not masks[~terminal].any(dim=1).all():
+            raise ValueError("Nonterminal successor has no legal action")
+        unmasked = next_q.argmax(dim=1, keepdim=True)
+        self.mask_diagnostics["nonterminal_targets"] += int((~terminal).sum().item())
+        self.mask_diagnostics["illegal_unmasked_argmax"] += int(
+            ((~masks.gather(1, unmasked).flatten()) & ~terminal).sum().item())
+        masked = next_q.masked_fill(~masks, -torch.inf)
+        masked[terminal] = 0.  # Terminal transitions never bootstrap.
+        return masked.argmax(dim=1, keepdim=True)
+
     def calculate_loss(self, states, actions, rewards, next_states, dones,
-                       weights):
+                       weights, next_action_masks=None):
 
         # Calculate quantile values of current states and actions at taus.
         current_sa_quantiles = evaluate_quantile_at_action(
@@ -148,7 +165,7 @@ class QRQCMAgent(BaseAgent):
                 next_q = self.target_net.calculate_q(states=next_states)
 
             # Calculate greedy actions.
-            next_actions = torch.argmax(next_q, dim=1, keepdim=True)
+            next_actions = self._next_actions(next_q, dones, next_action_masks)
             assert next_actions.shape == (self.batch_size, 1)
 
             # Calculate quantile values of next states and actions at tau_hats.
@@ -156,6 +173,8 @@ class QRQCMAgent(BaseAgent):
                 self.target_net(states=next_states),
                 next_actions).transpose(1, 2)
             assert next_sa_quantiles.shape == (self.batch_size, 1, self.N)
+
+            next_sa_quantiles = torch.where(dones.bool()[..., None], torch.zeros_like(next_sa_quantiles), next_sa_quantiles)
 
             # Calculate target quantile values.
             target_sa_quantiles = rewards[..., None] + (
@@ -171,7 +190,7 @@ class QRQCMAgent(BaseAgent):
         return quantile_huber_loss, next_q.detach().mean().item(), \
             td_errors.detach().abs().sum(dim=1).mean(dim=1, keepdim=True)
             
-    def calculate_mse_loss(self, states, actions, rewards, next_states, dones, weights):
+    def calculate_mse_loss(self, states, actions, rewards, next_states, dones, weights, next_action_masks=None):
         current_sa_quantiles = evaluate_quantile_at_action(self.online_mean_net(states=states),
                                                            actions)
         assert current_sa_quantiles.shape == (self.batch_size, 1, 1)
@@ -187,13 +206,15 @@ class QRQCMAgent(BaseAgent):
                 next_q = self.target_mean_net.calculate_q(states=next_states)
 
             # Calculate greedy actions.
-            next_actions = torch.argmax(next_q, dim=1, keepdim=True)
+            next_actions = self._next_actions(next_q, dones, next_action_masks)
             assert next_actions.shape == (self.batch_size, 1)
 
             # Calculate quantile values of next states and actions at tau_hats.
             next_sa_quantiles = evaluate_quantile_at_action(self.target_mean_net(states=next_states),
                                                             next_actions)
             assert next_sa_quantiles.shape == (self.batch_size, 1, 1)
+
+            next_sa_quantiles = torch.where(dones.bool()[..., None], torch.zeros_like(next_sa_quantiles), next_sa_quantiles)
 
             # Calculate target quantile values.
             target_sa_quantiles = rewards[..., None] + (1.0 - dones[..., None]) * self.gamma_n * next_sa_quantiles

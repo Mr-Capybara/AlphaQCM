@@ -29,7 +29,7 @@ class LazyPrioritizedMultiStepMemory(LazyMultiStepMemory):
     def _pa(self, p):
         return np.clip((p + self.eps) ** self.alpha, self.min_pa, self.max_pa)
 
-    def append(self, state, action, reward, next_state, done, p=None):
+    def append(self, state, action, reward, next_state, done, p=None, next_action_mask=None):
         # Calculate priority.
         if p is None:
             pa = self.max_pa
@@ -41,20 +41,20 @@ class LazyPrioritizedMultiStepMemory(LazyMultiStepMemory):
 
             if self.buff.is_full():
                 state, action, reward = self.buff.get(self.gamma)
-                self._append(state, action, reward, next_state, done, pa)
+                self._append(state, action, reward, next_state, done, pa, next_action_mask)
 
             if done:
                 while not self.buff.is_empty():
                     state, action, reward = self.buff.get(self.gamma)
-                    self._append(state, action, reward, next_state, done, pa)
+                    self._append(state, action, reward, next_state, done, pa, next_action_mask)
         else:
-            self._append(state, action, reward, next_state, done, pa)
+            self._append(state, action, reward, next_state, done, pa, next_action_mask)
 
-    def _append(self, state, action, reward, next_state, done, pa):
+    def _append(self, state, action, reward, next_state, done, pa, next_action_mask=None):
         # Store priority, which is done efficiently by SegmentTree.
         self.it_min[self._p] = pa
         self.it_sum[self._p] = pa
-        super()._append(state, action, reward, next_state, done)
+        super()._append(state, action, reward, next_state, done, next_action_mask)
 
     def _sample_idxes(self, batch_size):
         total_pa = self.it_sum.sum(0, self._n)

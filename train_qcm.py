@@ -90,7 +90,10 @@ def run(args):
             agent.save_models(str(output / 'model' / 'final'))
             (output / 'pool.json').write_text(json.dumps(pool, indent=2) + '\n')
             summary = {'steps': agent.steps, 'learning_updates': agent.learning_steps,
-                       'training_days': data_train.n_days, 'validation_days': data_valid.n_days}
+                       'training_days': data_train.n_days, 'validation_days': data_valid.n_days,
+                       'target_sync_count': getattr(agent, 'target_sync_count', None),
+                       'mask_diagnostics': getattr(agent, 'mask_diagnostics', None),
+                       'pool_diagnostics': getattr(train_pool, 'plan9_counts', None)}
             (output / 'run.json').write_text(json.dumps(summary, indent=2) + '\n')
             print(json.dumps(summary), flush=True)
 

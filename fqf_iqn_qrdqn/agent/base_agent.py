@@ -235,7 +235,11 @@ class BaseAgent(ABC):
             next_state, reward, done, _, info = self.env.step(action)
 
             # To calculate efficiently, I just set priority=max_priority here.
-            self.memory.append(state, action, reward, next_state, done)
+            if hasattr(self.memory, 'num_actions'):
+                mask = np.zeros(self.num_actions, dtype=bool) if done else self.env.action_masks()
+                self.memory.append(state, action, reward, next_state, done, next_action_mask=mask)
+            else:
+                self.memory.append(state, action, reward, next_state, done)
 
             self.steps += 1
             episode_steps += 1

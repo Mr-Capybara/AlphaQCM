@@ -63,14 +63,28 @@ class LazyMemory(dict):
         self['reward'] = np.empty((self.capacity, 1), dtype=np.float32)
         self['done'] = np.empty((self.capacity, 1), dtype=np.float32)
 
+        if hasattr(self, "num_actions"):
+            self["next_action_mask"] = np.empty((self.capacity, self.num_actions), dtype=bool)
         self._n = 0
         self._p = 0
 
     def append(self, state, action, reward, next_state, done,
-               episode_done=None):
-        self._append(state, action, reward, next_state, done)
+               episode_done=None, next_action_mask=None):
+        self._append(state, action, reward, next_state, done, next_action_mask)
 
-    def _append(self, state, action, reward, next_state, done):
+    def enable_action_masks(self, num_actions):
+        if len(self):
+            raise ValueError("Enable action masks before inserting transitions")
+        self.num_actions = num_actions
+        self.np_keys = self.np_keys + ['next_action_mask']
+        self['next_action_mask'] = np.empty((self.capacity, num_actions), dtype=bool)
+
+    def _append(self, state, action, reward, next_state, done, next_action_mask=None):
+        if hasattr(self, 'num_actions'):
+            if next_action_mask is None or np.shape(next_action_mask) != (self.num_actions,):
+                raise ValueError("Transition requires its successor action mask")
+            self['next_action_mask'][self._p] = next_action_mask
+
         self['state'].append(np.array(state, copy=True))
         self['next_state'].append(np.array(next_state, copy=True))
         self['action'][self._p] = action
@@ -111,7 +125,11 @@ class LazyMemory(dict):
         rewards = torch.FloatTensor(self['reward'][indices]).to(self.device)
         dones = torch.FloatTensor(self['done'][indices]).to(self.device)
 
-        return states, actions, rewards, next_states, dones
+        batch = (states, actions, rewards, next_states, dones)
+        if hasattr(self, 'num_actions'):
+            masks = torch.as_tensor(self['next_action_mask'][indices], device=self.device)
+            return batch + (masks,)
+        return batch
 
     def __len__(self):
         return len(self['state'])
@@ -152,17 +170,17 @@ class LazyMultiStepMemory(LazyMemory):
         if self.multi_step != 1:
             self.buff = MultiStepBuff(maxlen=self.multi_step)
 
-    def append(self, state, action, reward, next_state, done):
+    def append(self, state, action, reward, next_state, done, next_action_mask=None):
         if self.multi_step != 1:
             self.buff.append(state, action, reward)
 
             if self.buff.is_full():
                 state, action, reward = self.buff.get(self.gamma)
-                self._append(state, action, reward, next_state, done)
+                self._append(state, action, reward, next_state, done, next_action_mask)
 
             if done:
                 while not self.buff.is_empty():
                     state, action, reward = self.buff.get(self.gamma)
-                    self._append(state, action, reward, next_state, done)
+                    self._append(state, action, reward, next_state, done, next_action_mask)
         else:
-            self._append(state, action, reward, next_state, done)
+            self._append(state, action, reward, next_state, done, next_action_mask)
